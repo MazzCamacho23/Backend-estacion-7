@@ -114,10 +114,19 @@ model RefreshToken {
   expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Cadena de rotaciones de UN inicio de sesión (un celular). Si se detecta robo
+  /// se revoca solo esta familia, no las sesiones de los otros dispositivos.
+  familyId     String  @default(dbgenerated("gen_random_uuid()")) @map("family_id") @db.Uuid
+  /// Token que reemplazó a este al rotarlo. null + revokedAt = cerrado con logout.
+  replacedById String? @map("replaced_by_id") @db.Uuid
+  /// true = se reemplazó SIN que el celular lo usara (respuesta perdida / refresh
+  /// simultáneo). Solo por estos eslabones se puede recuperar la sesión.
+  superseded   Boolean @default(false)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([familyId])
   @@map("refresh_tokens")
 }
 

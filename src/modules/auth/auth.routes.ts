@@ -6,10 +6,14 @@ import * as auth from './auth.service';
 
 export const authRouter = Router();
 
-// Frena ataques de fuerza bruta: 10 intentos por IP cada 15 min.
+// Frena ataques de fuerza bruta: 10 intentos FALLIDOS por IP + correo cada 15 min.
+// Todos los celulares del local salen por la misma IP (mismo WiFi): contar por IP
+// sola dejaba bloqueado a todo el personal si a uno lo sacaban de la sesión varias veces.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${req.ip}|${String(req.body?.email ?? '').toLowerCase().trim()}`,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
   message: { error: { code: 'TOO_MANY_ATTEMPTS', message: 'Demasiados intentos, espera unos minutos' } },

@@ -21,7 +21,7 @@ Conecta tablets y celulares de administradores y vendedores en tiempo real.
 ```
 
 1. **El servidor es la única fuente de verdad.** Los celulares no calculan precios ni descuentan inventario: envían *qué* se vendió (`productId`, cantidad, adiciones, leche) y el servidor calcula el total con los precios vigentes, aplica la receta y descuenta los insumos del punto de venta.
-2. **Sesión segura.** Cada usuario inicia sesión con correo y contraseña y recibe un *access token* (JWT, 15 min) y un *refresh token* (30 días, rotativo y guardado como hash). Si alguien reutiliza un refresh token ya usado, se cierran todas sus sesiones. Hay dos roles: **OWNER** (administradoras) y **EMPLOYEE** (vendedores).
+2. **Sesión segura.** Cada usuario inicia sesión con correo y contraseña y recibe un *access token* (JWT, 15 min) y un *refresh token* (30 días, rotativo y guardado como hash). Si un celular repite un refresh (dos a la vez, o porque no le llegó la respuesta) se le entrega una sesión nueva sin sacarlo; solo si alguien reutiliza un token cuyo reemplazo ya se usó (posible robo) se cierra esa sesión. Hay dos roles: **OWNER** (administradoras) y **EMPLOYEE** (vendedores).
 3. **Una venta, paso a paso** (`POST /sales`), todo dentro de **una sola transacción**:
    1. Si el `clientRequestId` ya existe, devuelve la venta original (reintento seguro, sin duplicar).
    2. Verifica que el vendedor tenga **turno abierto** (los OWNER no lo necesitan).

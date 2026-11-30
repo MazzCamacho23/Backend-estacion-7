@@ -130,7 +130,10 @@ Respuesta de login y refresh:
 - **Serialización:** el proyecto ya usa kotlinx.serialization (`converter-kotlinx-serialization`). Usarla con `Json { ignoreUnknownKeys = true; explicitNulls = false }`. No mezclar con Gson: Gson ignora los valores por defecto de Kotlin y deja `null` en campos no nulos.
 - Guardar `accessToken`, `refreshToken` y `user` en almacenamiento privado de la app (SharedPreferences `MODE_PRIVATE` o DataStore).
 - El access token dura **15 min**. El refresh token dura 30 días y **rota**: cada refresh devuelve uno NUEVO y el viejo deja de servir. **Siempre guardar el nuevo.**
-- Si se usa un refresh token viejo, el servidor cierra TODAS las sesiones del usuario (protección anti-robo). Por eso el refresh debe estar **sincronizado** (un solo refresh a la vez).
+- El servidor tolera los dos casos normales en un celular: **dos refresh simultáneos** con el mismo token (HTTP y WebSocket a la vez) y **una respuesta perdida** (se rotó el token pero el celular no recibió la respuesta y reenvía el viejo). En ambos responde 200 con una sesión nueva.
+- Solo si llega un token viejo **después** de que su reemplazo ya se usó (otra persona tiene la sesión), el servidor cierra esa sesión (solo la de ese celular, no las de otros dispositivos del mismo usuario).
+- Aun así, en la app debe haber **un solo lugar que refresque** (en la app: `TokenRefresher`, compartido por el `TokenAuthenticator` y el WebSocket) y el token nuevo se guarda con `commit()` antes de usarlo.
+- Un 500/502/503 o un timeout en `/auth/refresh` **no** significa sesión inválida: no cerrar sesión, reintentar luego. Solo 401/403 cierran sesión.
 - `role`: `OWNER` = administrador, `EMPLOYEE` = vendedor. Usarlo para mostrar/ocultar módulos (reportes, inventario de bodega, usuarios, anulaciones).
 
 ### Implementación OkHttp recomendada

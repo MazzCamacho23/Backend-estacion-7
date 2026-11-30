@@ -6,7 +6,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { badRequest, conflict, notFound } from '../../lib/errors';
-import { prisma } from '../../lib/prisma';
+import { batchRead, prisma } from '../../lib/prisma';
 import { businessRange } from '../../lib/time';
 import type { AuthUser } from '../../lib/tokens';
 import { paginate } from '../../lib/validation';
@@ -304,7 +304,7 @@ export async function listMovements(filter: {
     saleId: filter.saleId,
     createdAt: range ? { gte: range.gte, lt: range.lt } : undefined,
   };
-  const [data, total] = await prisma.$transaction([
+  const [data, total] = await batchRead(() => [
     prisma.inventoryMovement.findMany({
       where,
       orderBy: { createdAt: 'desc' },

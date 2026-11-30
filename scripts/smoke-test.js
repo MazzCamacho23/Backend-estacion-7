@@ -47,12 +47,43 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('contraseña incorrecta -> 401 INVALID_CREDENTIALS', bad.status === 401 && bad.body.error.code === 'INVALID_CREDENTIALS');
   const OWNER = ownerLogin.body.accessToken, EMP = empLogin.body.accessToken;
 
-  const r1 = await call('POST', '/auth/refresh', null, { refreshToken: empLogin.body.refreshToken });
+  const refreshCall = (rt) => call('POST', '/auth/refresh', null, { refreshToken: rt });
+  const r1 = await refreshCall(empLogin.body.refreshToken);
   check('refresh token rota', r1.status === 200 && r1.body.refreshToken !== empLogin.body.refreshToken);
-  const reuse = await call('POST', '/auth/refresh', null, { refreshToken: empLogin.body.refreshToken });
-  check('reusar refresh viejo -> 401 (detección de robo)', reuse.status === 401);
-  const r2 = await call('POST', '/auth/refresh', null, { refreshToken: r1.body.refreshToken });
-  check('...y revoca toda la familia de sesiones', r2.status === 401);
+
+  // Respuesta perdida: el celular no recibió r1 y vuelve a mandar el token viejo.
+  const lost = await refreshCall(empLogin.body.refreshToken);
+  check('respuesta perdida: reenviar el token viejo -> 200 (no saca al vendedor)', lost.status === 200, lost);
+  const afterLost = await refreshCall(lost.body.refreshToken);
+  check('...y la sesión sigue funcionando', afterLost.status === 200, afterLost);
+
+  // Refresh simultáneos con el mismo token (HTTP + WebSocket a la vez en el celular).
+  const parallel = await Promise.all([1, 2, 3, 4, 5].map(() => refreshCall(afterLost.body.refreshToken)));
+  check('5 refresh simultáneos con el mismo token -> todos 200', parallel.every((r) => r.status === 200), parallel.map((r) => r.status));
+  const anyOf = parallel[Math.floor(Math.random() * parallel.length)].body.refreshToken;
+  const afterParallel = await refreshCall(anyOf);
+  check('...y cualquiera de los tokens devueltos sigue sirviendo', afterParallel.status === 200, afterParallel);
+
+  // Robo real: el token viejo aparece DESPUÉS de que el celular ya usó su reemplazo.
+  const thief0 = await call('POST', '/auth/login', null, { email: 'nescibeth@estacionsiete.co', password: 'Cambiar123*' });
+  const otherDevice = await call('POST', '/auth/login', null, { email: 'nescibeth@estacionsiete.co', password: 'Cambiar123*' });
+  const t1 = await refreshCall(thief0.body.refreshToken);
+  const t2 = await refreshCall(t1.body.refreshToken); // el celular legítimo usó t1
+  const stolen = await refreshCall(thief0.body.refreshToken);
+  check('reusar token cuyo reemplazo YA se usó -> 401 (robo)', stolen.status === 401, stolen);
+  const t3 = await refreshCall(t2.body.refreshToken);
+  check('...revoca esa sesión (familia)', t3.status === 401, t3);
+  const other = await refreshCall(otherDevice.body.refreshToken);
+  check('...pero NO las sesiones de otros dispositivos', other.status === 200, other);
+
+  const toLogout = await call('POST', '/auth/login', null, { email: 'nescibeth@estacionsiete.co', password: 'Cambiar123*' });
+  await call('POST', '/auth/logout', null, { refreshToken: toLogout.body.refreshToken });
+  const afterLogout = await refreshCall(toLogout.body.refreshToken);
+  check('refresh después de logout -> 401', afterLogout.status === 401, afterLogout);
+
+  const manyLogins = [];
+  for (let i = 0; i < 12; i++) manyLogins.push((await call('POST', '/auth/login', null, { email: 'glori@estacionsiete.co', password: 'Cambiar123*' })).status);
+  check('12 logins correctos seguidos no bloquean (solo cuentan los fallidos)', manyLogins.every((s) => s === 200), manyLogins);
 
   const forb = await call('GET', '/reports/sales-summary', EMP);
   check('vendedor no accede a reportes -> 403', forb.status === 403);

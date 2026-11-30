@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { env } from '../../config/env';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors';
 import { logger } from '../../lib/logger';
-import { prisma } from '../../lib/prisma';
+import { batchRead, prisma, withDbRetry } from '../../lib/prisma';
 import { businessRange } from '../../lib/time';
 import type { AuthUser } from '../../lib/tokens';
 import { paginate } from '../../lib/validation';
@@ -144,7 +144,9 @@ export async function checkout(input: CheckoutInput, user: AuthUser) {
 
   let result;
   try {
-    result = await prisma.$transaction(
+    // Repetir es seguro: si el primer intento sí se confirmó, el UNIQUE de
+    // clientRequestId lo detecta (P2002) y se devuelve la venta original.
+    result = await withDbRetry(() => prisma.$transaction(
       async (tx) => {
         // 2) Turno abierto. FOR SHARE impide que el turno se cierre a mitad de la venta.
         const [shift] = await tx.$queryRaw<{ id: string }[]>`
@@ -270,7 +272,7 @@ export async function checkout(input: CheckoutInput, user: AuthUser) {
         return { sale, inventoryItems, closedTable, shiftId: shift?.id ?? null };
       },
       { maxWait: 10_000, timeout: 20_000 },
-    );
+    ), 'checkout');
   } catch (e) {
     // Dos reintentos simultáneos con el mismo clientRequestId: el segundo choca con el UNIQUE.
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -399,7 +401,7 @@ export async function listSales(
     status: filter.status,
     isCourtesy: filter.isCourtesy,
   };
-  const [rows, total] = await prisma.$transaction([
+  const [rows, total] = await batchRead(() => [
     prisma.sale.findMany({
       where,
       include: saleInclude,
